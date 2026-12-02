@@ -9,7 +9,7 @@ and every agent action is checked against a single, versioned policy. No externa
 ![FastAPI](https://img.shields.io/badge/FastAPI-proxy%20%26%20API-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-admin%20console-61DAFB?logo=react&logoColor=black)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-206%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-253%20passing-brightgreen)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 ---
@@ -298,7 +298,7 @@ to `pii.presidio.scopes`.
 |---|---|---|
 | Sensitive files | `.env*` (except `.env.example`), `*.pem`, `~/.ssh`, `~/.aws`, `*.tfstate`, `secrets/` — read, write, search **and through Bash** (`cat .env`) | deny |
 | Dangerous commands | `rm -rf /`, `curl … \| sh`, `nc`, `git push --force`, `chmod 777`, `dd of=/dev/…` | deny |
-| Destructive SQL | `DROP`, `TRUNCATE`, `GRANT`, `DELETE` / `UPDATE` **without `WHERE`**, in Bash (`psql`, `bq`, `duckdb` …) and MCP tools | deny |
+| Destructive SQL | `DROP`, `TRUNCATE`, `GRANT`, `DELETE` / `UPDATE` **without `WHERE`**, in Bash (`psql`, `bq`, `duckdb` …, heredocs, SQL embedded in code) and MCP tools — **parsed**, not pattern-matched | deny |
 | Tables holding personal data | `customers`, `employees`, `patients` … | ask |
 | Impactful actions | `git push`, `terraform apply`, `kubectl apply`, `dbt run --target prod`, `curl`, `sudo` | ask |
 | Shell exfiltration | Network command (`curl`, `wget`, `nc`, `mail` …) carrying a secret / personal data | deny / ask |
@@ -306,7 +306,25 @@ to `pii.presidio.scopes`.
 | Web exfiltration | `WebFetch` to pastebin, webhook.site, ngrok …, or a URL containing personal data | deny |
 | Prompt | Secrets, NIR or card numbers pasted into the prompt → **blocked**; other personal data → warning | block / warn |
 
-All rules are regular expressions in `policy.json`, reloaded on every hook call. Command-name rules are
+**SQL rules are parsed, not pattern-matched.** SQL found in a Bash command (quoted argument, heredoc, SQL inside
+inline code) or in an MCP tool call is parsed with [sqlglot](https://github.com/tobymao/sqlglot) (PostgreSQL, MySQL,
+SQL Server, BigQuery, Snowflake… dialects). Rules are declarative, so adding one needs no regular expression:
+
+```jsonc
+"sql_rules": [
+  { "statement": ["DROP"], "object": ["TABLE", "DATABASE", "SCHEMA"], "decision": "deny", "reason": "{statement} is forbidden" },
+  { "statement": ["DELETE", "UPDATE"], "without_where": true, "decision": "deny", "reason": "{statement} without a WHERE clause" },
+  { "statement": ["COPY"], "decision": "ask", "reason": "Data export" }
+]
+```
+
+`pii_tables` is matched against the tables the parser finds (FROM, JOIN, INTO, CTEs, schema-qualified names), so
+comments between keywords, several statements on one line or a table hidden in a CTE are all seen, while prose such as
+`git commit -m "update the docs"` is not mistaken for SQL. sqlglot is installed next to the hooks
+(`hooks/requirements.txt`, by `make hooks`); if it is missing, any SQL statement requires a confirmation instead of
+being allowed.
+
+The other rules are regular expressions in `policy.json`, reloaded on every hook call. Command-name rules are
 anchored to command position (start, after `;`, `&&`, `|`, `$(`, `sudo` …), so `git commit -m "fix nc"` does
 not trigger. Path checks in Bash cover redirections (`<.env`), globs (`cat .en?`, resolved against the disk)
 and inline code (`open('.env')`). A determined program can still build a path dynamically: the proxy is the
@@ -550,7 +568,7 @@ Found a security issue? Please open a private advisory rather than a public issu
 ## Roadmap
 
 - Run the proxy as a shared service for multiple workstations, with managed Redis
-- Replace `tool_guard` regex rules with OPA / Rego for versioned, CI-tested policies
+- Replace the remaining `tool_guard` regex rules (shell commands) with declarative rules on parsed commands, as already done for SQL
 - Custom Presidio recognizers for organization-specific identifiers
 - Grafana alerting: fail-closed events, spikes in denials, daily cost thresholds
 
@@ -562,7 +580,7 @@ ai-governance/
 ├── policy/policy.json             PII rules + guardrails (single source of truth)
 ├── policy/terms.example.json      dictionary format (managed by the console)
 ├── proxy/app/                     pii.py (engine), stream.py (SSE), main.py (FastAPI proxy)
-├── hooks/                         guard_prompt, guard_tool, audit, statusline (stdlib Python)
+├── hooks/                         guard_prompt, guard_tool, sql_guard, audit, statusline (stdlib + sqlglot)
 ├── admin/govadmin/                console API (FastAPI)
 ├── admin/web/                     console UI (React + TypeScript + Tailwind)
 ├── presidio/                      Presidio image + French spaCy model

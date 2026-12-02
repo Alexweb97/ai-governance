@@ -9,3 +9,4 @@ dist/
 .venv/
 *.tsbuildinfo
 litellm/config.yaml
+hooks/_vendor/

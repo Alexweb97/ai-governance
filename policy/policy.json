@@ -112,13 +112,14 @@
     "bash_network_pii_decision": "ask",
     "_comment_bash_network": "Commande réseau contenant une valeur sensible : secret -> deny, autre PII -> bash_network_pii_decision. Protège contre l'exfiltration de valeurs ré-identifiées par le proxy.",
 
-    "sql_deny": [
-      { "regex": "(?i)\\bDROP\\s+(?:TABLE|DATABASE|SCHEMA|VIEW|INDEX)\\b", "reason": "DROP is forbidden", "reason_fr": "DROP interdit" },
-      { "regex": "(?i)\\bTRUNCATE\\b", "reason": "TRUNCATE is forbidden", "reason_fr": "TRUNCATE interdit" },
-      { "regex": "(?i)\\b(?:GRANT|REVOKE)\\b\\s+\\w", "reason": "Permission management is forbidden", "reason_fr": "Gestion des droits interdite" },
-      { "regex": "(?i)\\bALTER\\s+(?:USER|ROLE)\\b", "reason": "Role changes are forbidden", "reason_fr": "Modification de rôles interdite" }
+    "sql_rules": [
+      { "statement": ["DROP"], "object": ["TABLE", "DATABASE", "SCHEMA", "VIEW", "INDEX"], "decision": "deny", "reason": "{statement} is forbidden", "reason_fr": "{statement} interdit" },
+      { "statement": ["TRUNCATE"], "decision": "deny", "reason": "TRUNCATE is forbidden", "reason_fr": "TRUNCATE interdit" },
+      { "statement": ["GRANT", "REVOKE"], "decision": "deny", "reason": "Permission management is forbidden", "reason_fr": "Gestion des droits interdite" },
+      { "statement": ["ALTER"], "object": ["USER", "ROLE"], "decision": "deny", "reason": "Role changes are forbidden", "reason_fr": "Modification de rôles interdite" },
+      { "statement": ["DELETE", "UPDATE"], "without_where": true, "decision": "deny", "reason": "{statement} without a WHERE clause", "reason_fr": "{statement} sans clause WHERE" }
     ],
-    "sql_deny_dml_without_where": true,
+    "_comment_sql": "Règles SQL déclaratives, évaluées sur les instructions analysées par sqlglot (hooks/sql_guard.py) : statement = verbe(s) SQL, object optionnel (TABLE, USER…), without_where optionnel, decision deny|ask. {statement} dans reason est remplacé par le verbe. Aucune regex à écrire.",
     "pii_tables": ["customers", "clients", "client", "personnes", "persons", "users", "employees", "salaries", "employes", "patients", "contacts", "prospects"],
     "pii_tables_decision": "ask",
 

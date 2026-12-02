@@ -31,6 +31,7 @@ from fnmatch import fnmatch
 from typing import Any, Iterable, Optional
 from urllib.parse import urlparse
 
+import sql_guard
 from messages import policy_text, prefixed, rule_reason, set_language, t
 from common import (audit, c3_paths, detector, emit, fail_mode, load_policy, mark_c3_session, provider,
                     read_input, redact)
@@ -39,7 +40,6 @@ Decision = Optional[tuple[str, str, str]]  # (decision, raison, règle)
 
 FILE_TOOLS = {"Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "NotebookRead"}
 SEARCH_TOOLS = {"Grep", "Glob", "LS"}
-_DML_RE = re.compile(r"(?is)\b(DELETE\s+FROM|UPDATE\s+[\w.\"`\[\]]+\s+SET)\b[^;]*")
 # Fragments d'un mot shell pouvant être un chemin : isole ".env" dans "<.env",
 # "open('.env')" ou "$(echo .env)".
 _PATH_FRAGMENT_RE = re.compile(r"[\w./~*?\[\]$-]+")
@@ -112,27 +112,9 @@ def check_network_pii(command: str, cfg: dict, policy: dict) -> Decision:
             t("network_pii", types=", ".join(types)), "bash_network_pii")
 
 
-def check_sql(text: str, cfg: dict) -> Decision:
-    for rule in cfg.get("sql_deny", []):
-        if re.search(rule["regex"], text):
-            return "deny", rule_reason(rule), "sql_deny"
-    if cfg.get("sql_deny_dml_without_where", True):
-        for m in _DML_RE.finditer(text):
-            stmt = m.group(0)
-            # on s'arrête à la fin probable de la chaîne SQL dans une commande shell
-            stmt = re.split(r"[\"'`]\s*(?:$|[|&;])", stmt)[0]
-            if not re.search(r"(?i)\bWHERE\b", stmt):
-                return "deny", t("dml_without_where", verb=m.group(1).split()[0].upper()), "sql_dml_without_where"
-    tables = cfg.get("pii_tables", [])
-    if tables:
-        names = "|".join(re.escape(t) for t in tables)
-        pat = rf"(?i)\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+(?:[\w\"`\[\]]+\.)*[\"`\[]?(?:{names})[\"`\]]?\b"
-        m = re.search(pat, text)
-        if m:
-            return (cfg.get("pii_tables_decision", "ask"),
-                    t("pii_table", table=m.group(0).split()[-1]),
-                    "pii_tables")
-    return None
+def check_sql(text: str, cfg: dict, shell: bool = False) -> Decision:
+    """SQL rules (policy.json > tool_guard.sql_rules), evaluated on parsed statements: see sql_guard."""
+    return sql_guard.check(text, cfg, shell, rule_reason, t)
 
 
 # ----------------------------------------------------------------------------- règles par outil
@@ -148,7 +130,7 @@ def check_bash(command: str, cwd: str, cfg: dict, policy: dict) -> Decision:
     net = check_network_pii(command, cfg, policy)
     if net:
         return net
-    sql = check_sql(command, cfg)
+    sql = check_sql(command, cfg, shell=True)
     if sql:
         return sql
     for rule in cfg.get("bash_ask", []):

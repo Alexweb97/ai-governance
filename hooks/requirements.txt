@@ -1,0 +1,3 @@
+# Dependencies of the Claude Code hooks, installed next to them in <prefix>/hooks/_vendor
+# by scripts/install-hook-deps.sh (make hooks, install.sh). Pure Python, pinned.
+sqlglot==30.36.0
