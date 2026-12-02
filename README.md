@@ -9,7 +9,7 @@ and every agent action is checked against a single, versioned policy. No externa
 ![FastAPI](https://img.shields.io/badge/FastAPI-proxy%20%26%20API-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-admin%20console-61DAFB?logo=react&logoColor=black)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-253%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-282%20passing-brightgreen)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 ---
@@ -324,6 +324,8 @@ comments between keywords, several statements on one line or a table hidden in a
 (`hooks/requirements.txt`, by `make hooks`); if it is missing, any SQL statement requires a confirmation instead of
 being allowed.
 
+**`policy.json` is validated on every load.** A missing protection (`pii.patterns`, `sensitive_paths`, `bash_deny`, `sql_rules`, `c3_markers`), an invalid regex or a malformed rule is reported with its exact location: the hooks then deny every action (fail-closed), and the proxy keeps its previous configuration (or refuses to start) and logs a `config_rejected` audit event. A protection can no longer be switched off silently by deleting a key.
+
 The other rules are regular expressions in `policy.json`, reloaded on every hook call. Command-name rules are
 anchored to command position (start, after `;`, `&&`, `|`, `$(`, `sudo` …), so `git commit -m "fix nc"` does
 not trigger. Path checks in Bash cover redirections (`<.env`), globs (`cat .en?`, resolved against the disk)
@@ -423,7 +425,7 @@ Content is classified by where it is stored:
 
 ### Three independent locks
 
-1. **Hooks** — any C3 access (Read, Grep, Glob, Bash, MCP; detected via `tool_guard.c3_marker_regex` or declared
+1. **Hooks** — any C3 access (Read, Grep, Glob, Bash, MCP; detected via the folder names and file tags in `tool_guard.c3_markers` — no regex, case-insensitive, shared by hooks, proxy and console — or declared
    paths) is denied while Claude is active. With the trusted provider it is allowed, and the session is recorded
    in `c3-sessions.json` (closed on `SessionEnd`).
 2. **Console** — switching back to Claude is refused while a C3 session is open (manual closing is available if

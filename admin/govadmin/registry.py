@@ -289,10 +289,8 @@ class Registry(ProjectsMixin, SettingsMixin):
             raise AdminError("Chemin invalide") from None
         return p
 
-    @staticmethod
-    def level_of(rel: str) -> str:
-        parts = Path(rel).parts
-        return "C3" if any(x == CONFIDENTIAL_DIR or ".confidentiel." in x for x in parts) else "C2"
+    def level_of(self, rel: str) -> str:
+        return "C3" if any(self.is_c3_name(x) for x in Path(rel).parts) else "C2"
 
     def list_files(self, code: str, ref: str) -> list[dict]:
         base = self.consultation_dir(code, ref)

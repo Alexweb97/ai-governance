@@ -15,9 +15,17 @@ from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Optional
 
-MARKER_WORD = "confidentiel"
-# Même convention que tool_guard.c3_marker_regex (policy.json), appliquée à un nom de fichier ou dossier.
-MARKER_NAME_RE = re.compile(rf"^_{MARKER_WORD}$|\.{MARKER_WORD}\.", re.IGNORECASE)
+MARKER_WORD = "confidentiel"  # marqueur par défaut, si policy.json n'en déclare pas
+DEFAULT_C3_MARKERS = {"folders": ["_" + MARKER_WORD], "file_tags": [MARKER_WORD]}
+
+
+def c3_name_matcher(policy: dict):
+    """Nom de fichier ou de dossier -> C3 ? Même règle que tool_guard.c3_markers dans les hooks et le proxy :
+    nom de dossier exact, ou étiquette entre deux points dans un nom de fichier, sans tenir compte de la casse."""
+    markers = (policy.get("tool_guard") or {}).get("c3_markers") or DEFAULT_C3_MARKERS
+    folders = {str(f).lower() for f in markers.get("folders", []) if f}
+    tags = [f".{str(t).lower()}." for t in markers.get("file_tags", []) if t]
+    return lambda name: name.lower() in folders or any(t in name.lower() for t in tags)
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache",
              ".ruff_cache", "dist", "build", ".next", ".cache", ".tox", "coverage", ".idea", ".gradle", "target"}
 MAX_TREE_ENTRIES = 500
@@ -123,15 +131,26 @@ class ProjectsMixin:
             raise _err("Chemin hors du projet")
         return target, rel
 
-    @staticmethod
-    def c3_source(p: dict, rel: str) -> Optional[str]:
+    def is_c3_name(self, name: str) -> bool:
+        """Le nom porte-t-il un marqueur C3 de policy.json ? (relu quand policy.json change)"""
+        try:
+            sig = os.stat(self.policy_path).st_mtime_ns if self.policy_path else None
+        except OSError:
+            sig = None
+        cached = getattr(self, "_c3_matcher", None)
+        if cached is None or cached[0] != sig:
+            cached = (sig, c3_name_matcher(self.base_policy()))
+            self._c3_matcher = cached
+        return cached[1](name)
+
+    def c3_source(self, p: dict, rel: str) -> Optional[str]:
         """Pourquoi rel est C3 : 'declared', 'inherited', 'marker' ou None."""
         for c in p.get("c3", []):
             if c == rel:
                 return "declared"
             if covers(c, rel):
                 return "inherited"
-        if any(MARKER_NAME_RE.search(part) for part in PurePosixPath(rel).parts):
+        if any(self.is_c3_name(part) for part in PurePosixPath(rel).parts):
             return "marker"
         return None
 

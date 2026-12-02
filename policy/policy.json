@@ -77,8 +77,8 @@
       "**/.config/gcloud/**", "**/.kube/config", "**/.netrc", "**/.pgpass",
       "**/secrets/**", "**/.config/claude-governance/**", "**/*.tfstate", "**/*.tfstate.backup", "**/credentials.json"
     ],
-    "c3_marker_regex": "(?<![\\w.-])_(?:confidentiel|CONFIDENTIEL)(?![\\w.-])|\\.confidentiel\\.",
-    "_comment_c3": "Niveau C3 : dossiers _confidentiel et fichiers *.confidentiel.*. Lisibles UNIQUEMENT quand le fournisseur de confiance (TRUSTED_*) est actif ; la session est alors marquée C3 et le proxy refusera toujours de l'envoyer à Anthropic, même reprise plus tard. Avec Claude : accès refusé.",
+    "c3_markers": { "folders": ["_confidentiel"], "file_tags": ["confidentiel"] },
+    "_comment_c3": "Niveau C3 (c3_markers : nom de dossier exact, ou étiquette entre deux points dans un nom de fichier, sans tenir compte de la casse) : dossiers _confidentiel et fichiers *.confidentiel.*. Lisibles UNIQUEMENT quand le fournisseur de confiance (TRUSTED_*) est actif ; la session est alors marquée C3 et le proxy refusera toujours de l'envoyer à Anthropic, même reprise plus tard. Avec Claude : accès refusé.",
     "sensitive_path_exceptions": [".env.example", ".env.sample", ".env.template", ".env.dist"],
 
     "read_media_extensions": [".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp"],

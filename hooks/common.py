@@ -17,7 +17,8 @@ for candidate in (HERE, HERE.parent / "proxy" / "app"):
         sys.path.insert(0, str(candidate))
         break
 
-from pii import Detector, apply_overrides, load_json, load_terms, with_terms  # noqa: E402
+from pii import (Detector, apply_overrides, c3_marker_pattern, check_policy, load_json, load_terms,  # noqa: E402
+                 with_terms)
 
 POLICY_PATH = os.environ.get("CLAUDE_GOV_POLICY", "/opt/claude-governance/policy/policy.json")
 # Dictionnaire et réglages écrits par la console d'administration (dossier interdit à Claude).
@@ -36,7 +37,7 @@ def c3_paths() -> list[str]:
 
 def load_policy() -> dict:
     with open(POLICY_PATH, encoding="utf-8") as f:
-        return apply_overrides(json.load(f), load_json(OVERRIDES_PATH, {}))
+        return check_policy(apply_overrides(json.load(f), load_json(OVERRIDES_PATH, {})))
 
 
 def read_input() -> dict:

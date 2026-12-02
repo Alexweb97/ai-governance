@@ -275,6 +275,97 @@ MASKABLE_TYPES = ("EMAIL", "PHONE_FR", "IBAN", "CREDIT_CARD", "NIR", "SIRET", "I
 DECISION_KEYS = ("bash_network_pii_decision", "pii_tables_decision", "write_secret_decision")
 
 
+class PolicyError(ValueError):
+    """policy.json is unusable: a protection would be silently disabled."""
+
+
+def c3_marker_pattern(tool_guard: dict) -> Optional["re.Pattern[str]"]:
+    """C3 markers of policy.json (tool_guard.c3_markers), searched in any text of an action:
+
+      folders    folder names, matched as a whole path component      (…/_name/…)
+      file_tags  tags between two dots in a file name                  (offer.<tag>.pdf)
+
+    Case-insensitive. A legacy `c3_marker_regex` is still honoured."""
+    markers = tool_guard.get("c3_markers") or {}
+    alts = []
+    folders = [re.escape(f) for f in _str_list(markers.get("folders")) if f]
+    tags = [re.escape(t) for t in _str_list(markers.get("file_tags")) if t]
+    if folders:
+        alts.append(r"(?<![\w.-])(?:%s)(?![\w.-])" % "|".join(folders))
+    if tags:
+        alts.append(r"\.(?:%s)\." % "|".join(tags))
+    legacy = tool_guard.get("c3_marker_regex")
+    if legacy:
+        alts.append(f"(?:{legacy})")
+    return re.compile("|".join(alts), re.IGNORECASE) if alts else None
+
+
+# Protections that must be present: a missing key would silently switch them off.
+REQUIRED_POLICY = (("pii", "patterns"), ("tool_guard", "sensitive_paths"), ("tool_guard", "bash_deny"))
+
+
+def validate_policy(policy: dict) -> list[str]:
+    """Problems that make policy.json unsafe to use (empty list: valid)."""
+    errors = []
+
+    def regex_ok(where: str, rx) -> None:
+        try:
+            re.compile(rx)
+        except (re.error, TypeError) as e:
+            errors.append(f"{where}: invalid regex ({e})")
+
+    if not isinstance(policy, dict):
+        return ["policy is not a JSON object"]
+    for section, key in REQUIRED_POLICY:
+        value = (policy.get(section) or {}).get(key)
+        if not isinstance(value, list) or not value:
+            errors.append(f"{section}.{key} is missing or empty")
+    pii = policy.get("pii") or {}
+    tg = policy.get("tool_guard") or {}
+    for i, pat in enumerate(pii.get("patterns") or []):
+        if not isinstance(pat, dict) or not pat.get("type") or not pat.get("regex"):
+            errors.append(f"pii.patterns[{i}]: needs a type and a regex")
+        else:
+            regex_ok(f"pii.patterns[{i}] ({pat['type']})", pat["regex"])
+    for i, rx in enumerate(pii.get("allowlist_regex") or []):
+        regex_ok(f"pii.allowlist_regex[{i}]", rx)
+    for key in ("bash_deny", "bash_ask", "sql_deny"):
+        for i, rule in enumerate(tg.get(key) or []):
+            if not isinstance(rule, dict) or not rule.get("regex"):
+                errors.append(f"tool_guard.{key}[{i}]: needs a regex")
+            else:
+                regex_ok(f"tool_guard.{key}[{i}]", rule["regex"])
+    if tg.get("bash_network_regex"):
+        regex_ok("tool_guard.bash_network_regex", tg["bash_network_regex"])
+    sql_rules = tg.get("sql_rules")
+    if not sql_rules and not tg.get("sql_deny"):
+        errors.append("tool_guard.sql_rules is missing or empty")
+    for i, rule in enumerate(sql_rules or []):
+        if not isinstance(rule, dict):
+            errors.append(f"tool_guard.sql_rules[{i}]: not an object")
+        elif rule.get("regex"):
+            regex_ok(f"tool_guard.sql_rules[{i}]", rule["regex"])
+        elif not rule.get("statement") or rule.get("decision", "deny") not in ("deny", "ask"):
+            errors.append(f"tool_guard.sql_rules[{i}]: needs a statement and a decision (deny or ask)")
+    try:
+        if c3_marker_pattern(tg) is None:
+            errors.append("tool_guard.c3_markers is missing or empty")
+    except re.error as e:
+        errors.append(f"tool_guard.c3_marker_regex: invalid regex ({e})")
+    fail = (policy.get("hooks") or {}).get("fail_mode", "closed")
+    if fail not in ("open", "closed"):
+        errors.append(f"hooks.fail_mode must be open or closed, not {fail!r}")
+    return errors
+
+
+def check_policy(policy: dict) -> dict:
+    """Return the policy, or raise PolicyError listing every problem."""
+    errors = validate_policy(policy)
+    if errors:
+        raise PolicyError("invalid policy.json: " + "; ".join(errors))
+    return policy
+
+
 def _str_list(v) -> list[str]:
     return [x.strip() for x in v if isinstance(x, str) and x.strip()] if isinstance(v, list) else []
 

@@ -33,7 +33,7 @@ from urllib.parse import urlparse
 
 import sql_guard
 from messages import policy_text, prefixed, rule_reason, set_language, t
-from common import (audit, c3_paths, detector, emit, fail_mode, load_policy, mark_c3_session, provider,
+from common import (audit, c3_marker_pattern, c3_paths, detector, emit, fail_mode, load_policy, mark_c3_session, provider,
                     read_input, redact)
 
 Decision = Optional[tuple[str, str, str]]  # (decision, raison, règle)
@@ -273,8 +273,8 @@ def c3_access(tool: str, tin: dict, cfg: dict, cwd: str = "") -> Optional[str]:
     """L'action touche-t-elle un emplacement C3 ? "c3" : oui ; "unknown" : recherche récursive trop
     large pour le vérifier ; None : non. Emplacements C3 : marqueur de policy.json (dans n'importe quel
     texte de l'action) et chemins déclarés dans la console (c3-paths.json)."""
-    marker = cfg.get("c3_marker_regex")
-    if marker and any(re.search(marker, s) for s in _strings(tin)):
+    marker = c3_marker_pattern(cfg)
+    if marker and any(marker.search(s) for s in _strings(tin)):
         return "c3"
     declared = c3_paths()
     direct, recursive = _c3_targets(tool, tin, cwd)
@@ -285,7 +285,7 @@ def c3_access(tool: str, tin: dict, cfg: dict, cwd: str = "") -> Optional[str]:
         if any(_inside(a, d) or _inside(d, a) for a in _forms(path) for d in declared):
             return "c3"
         if marker:
-            below = _marker_below(path, re.compile(marker))
+            below = _marker_below(path, marker)
             if below:
                 return "c3"
             if below is None:
@@ -319,7 +319,8 @@ def main() -> None:
 
     c3 = c3_access(tool, tin, policy.get("tool_guard", {}), cwd)
     if c3 and provider() != "trusted":
-        result: Decision = (("deny", t("c3_denied"), "c3_requires_trusted") if c3 == "c3" else
+        folders = (policy.get("tool_guard", {}).get("c3_markers") or {}).get("folders") or ["C3"]
+        result: Decision = (("deny", t("c3_denied", marker=folders[0]), "c3_requires_trusted") if c3 == "c3" else
                             ("deny", t("c3_unknown"), "c3_search_too_wide"))
     else:
         if c3:

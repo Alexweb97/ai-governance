@@ -42,7 +42,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 from .pii import (Detector, KnownValues, Pseudonymizer, RehydrationPolicy, RequestOptions, apply_overrides,
-                  load_json, load_terms, pseudonymize_request, rehydrate_response, with_terms)
+                  c3_marker_pattern, check_policy, load_json, load_terms, pseudonymize_request, rehydrate_response, with_terms)
 from .presidio_client import PresidioNER, PresidioUnavailable
 from .store import build_store
 from .stream import SSEProcessor
@@ -105,7 +105,7 @@ class Runtime:
 
 def build_runtime() -> Runtime:
     overrides = load_json(OVERRIDES_PATH, {})
-    policy = apply_overrides(json.loads(Path(POLICY_PATH).read_text(encoding="utf-8")), overrides)
+    policy = check_policy(apply_overrides(json.loads(Path(POLICY_PATH).read_text(encoding="utf-8")), overrides))
     provider = overrides.get("provider", "claude")
     terms = load_terms(TERMS_PATH)
     pii_cfg = with_terms(policy["pii"], terms)
@@ -120,8 +120,7 @@ def build_runtime() -> Runtime:
         presidio_required=bool(pres.get("required", True)),
         terms_count=sum(len(v) for k, v in terms.items() if isinstance(v, list) and not k.startswith("_")),
         provider=provider if provider in PROVIDERS else "claude",
-        c3_marker=re.compile(policy["tool_guard"]["c3_marker_regex"])
-        if policy.get("tool_guard", {}).get("c3_marker_regex") else None,
+        c3_marker=c3_marker_pattern(policy.get("tool_guard", {})),
         c3_paths=_c3_paths_regex(load_json(C3_PATHS_PATH, {}).get("paths", [])),
     )
 
@@ -174,6 +173,7 @@ class RuntimeHolder:
                 except Exception as e:  # fichier en cours d'écriture ou invalide : on garde l'ancienne
                     ERRORS.labels("reload").inc()
                     log.error("rechargement impossible, configuration précédente conservée : %s", e)
+                    audit({"event": "config_rejected", "error": str(e)[:500]})
         return self._rt
 
 
