@@ -31,6 +31,7 @@ from fnmatch import fnmatch
 from typing import Any, Iterable, Optional
 from urllib.parse import urlparse
 
+import shell_guard
 import sql_guard
 from messages import policy_text, prefixed, rule_reason, set_language, t
 from common import (audit, c3_marker_pattern, c3_paths, detector, emit, fail_mode, load_policy, mark_c3_session, provider,
@@ -98,10 +99,11 @@ def _glob_matches(path: str, cwd: str) -> list[str]:
     return glob.glob(_abs(path, cwd))[:_MAX_GLOB_MATCHES]
 
 
-def check_network_pii(command: str, cfg: dict, policy: dict) -> Decision:
+def check_network_pii(command: str, cfg: dict, policy: dict, invs=None) -> Decision:
     """Commande réseau contenant une valeur sensible (ex. ré-identifiée par le proxy)."""
-    net = cfg.get("bash_network_regex")
-    if not net or not re.search(net, command):
+    legacy = cfg.get("bash_network_regex")
+    names = cfg.get("network_commands") or []
+    if not ((legacy and re.search(legacy, command)) or (names and shell_guard.runs_any(command, names, invs))):
         return None
     types = sorted({s.type for s in detector(policy).detect(command)})
     if not types:
@@ -119,24 +121,24 @@ def check_sql(text: str, cfg: dict, shell: bool = False) -> Decision:
 
 # ----------------------------------------------------------------------------- règles par outil
 def check_bash(command: str, cwd: str, cfg: dict, policy: dict) -> Decision:
-    for rule in cfg.get("bash_deny", []):
-        if re.search(rule["regex"], command):
-            return "deny", rule_reason(rule), "bash_deny"
+    """Bash: shell rules (policy.json > tool_guard.shell_rules) evaluated on the parsed command line, see
+    shell_guard. Order: deny rules, sensitive files, network send of sensitive data, SQL, ask rules."""
+    invs = shell_guard.invocations(command)
+    deny = shell_guard.check(command, cfg, "deny", rule_reason, invs)
+    if deny:
+        return deny
     for p in _command_paths(command):
         for candidate in [p, *_glob_matches(p, cwd)]:
             pat = sensitive_path(candidate, cwd, cfg)
             if pat:
                 return "deny", t("sensitive_path_bash", path=p, pattern=pat), "sensitive_paths"
-    net = check_network_pii(command, cfg, policy)
+    net = check_network_pii(command, cfg, policy, invs)
     if net:
         return net
     sql = check_sql(command, cfg, shell=True)
     if sql:
         return sql
-    for rule in cfg.get("bash_ask", []):
-        if re.search(rule["regex"], command):
-            return "ask", rule_reason(rule), "bash_ask"
-    return None
+    return shell_guard.check(command, cfg, "ask", rule_reason, invs)
 
 
 def evaluate(tool: str, tin: dict, cwd: str, policy: dict) -> Decision:

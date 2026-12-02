@@ -260,7 +260,7 @@ def test_prompt_block_message_localized(tmp_path, monkeypatch):
 
 def test_every_policy_rule_has_both_languages():
     tg = json.loads((ROOT / "policy" / "policy.json").read_text())["tool_guard"]
-    for key in ("bash_deny", "bash_ask", "sql_rules"):
+    for key in ("shell_rules", "sql_rules"):
         for rule in tg[key]:
             assert rule["reason"] and rule["reason_fr"] and rule["reason"] != rule["reason_fr"]
     from importlib import util

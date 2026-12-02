@@ -5,7 +5,7 @@ import clsx from "clsx";
 import {
   AlertTriangle, CheckCircle2, Cog, Database, FileLock2, FileText, Globe, Lock, PackageCheck, ScanSearch, Server, Terminal,
 } from "lucide-react";
-import { api, type Decision, type Localized, type PolicyProblem, type PolicyReport, type SqlRule } from "../lib/api";
+import { api, type Decision, type Localized, type PolicyProblem, type PolicyReport, type ShellRule, type SqlRule } from "../lib/api";
 import { Alert, Badge, Button, Card, CardHeader, ErrorState, PageHeader, PageLoader } from "../components/ui";
 import { useI18n } from "../i18n";
 import type { Key } from "../i18n/en";
@@ -134,6 +134,26 @@ function SqlRuleText({ rule, reason }: { rule: SqlRule; reason: string }) {
   );
 }
 
+function ShellRuleText({ rule, reason }: { rule: ShellRule; reason: string }) {
+  const { t } = useI18n();
+  const parts = [list(rule.command).join(" | "), list(rule.subcommand).join(" | "), (rule.flags ?? []).join(" "),
+    (rule.args ?? []).join(" "),
+    ...Object.entries(rule.options ?? {}).map(([k, v]) => `${k} ${list(v).join("|")}`)].filter(Boolean);
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <DecisionBadge d={rule.decision} />
+      {rule.regex ? <Badge>{t("pol.sql.regex")}</Badge> : (
+        <span className="font-mono text-[12px] text-slate-800">
+          {parts.join(" ")}
+          {list(rule.pipe_to).length > 0 && <span className="text-slate-500"> | {list(rule.pipe_to).join(", ")}</span>}
+          {rule.no_args && <span className="text-slate-500"> ({t("pol.shell.noArgs")})</span>}
+        </span>
+      )}
+      <span className="text-slate-500">· {reason}</span>
+    </div>
+  );
+}
+
 export default function Policy() {
   const { t, r, lang } = useI18n();
   const { data, error, isLoading } = useQuery({ queryKey: ["policy"], queryFn: api.policy, refetchInterval: 15000 });
@@ -211,11 +231,10 @@ export default function Policy() {
             </Section>
 
             <Section icon={<Terminal className="size-4" />} title={t("pol.sec.commands")}>
-              <Row label={t("pol.bashDeny")}>
-                <ul className="list-disc space-y-0.5 pl-4">{s.guardrails.bash_deny.map((x, i) => <li key={i}>{loc(x)}</li>)}</ul>
-              </Row>
-              <Row label={t("pol.bashAsk")}>
-                <ul className="list-disc space-y-0.5 pl-4">{s.guardrails.bash_ask.map((x, i) => <li key={i}>{loc(x)}</li>)}</ul>
+              <Row label={t("pol.bashDeny") + " / " + t("pol.bashAsk")}>
+                <div className="space-y-1.5">
+                  {s.guardrails.shell_rules.map((x, i) => <ShellRuleText key={i} rule={x} reason={loc(x.reason)} />)}
+                </div>
               </Row>
               <Row label={t("pol.network")} changed={has("tool_guard.bash_network_pii_decision")}>
                 <DecisionBadge d={s.guardrails.decisions.bash_network_pii_decision} />

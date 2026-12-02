@@ -25,12 +25,15 @@ def test_shipped_policy_is_valid():
 
 @pytest.mark.parametrize("mutate,fragment", [
     (lambda p: p["pii"].pop("patterns"), "pii.patterns is missing"),
-    (lambda p: p["tool_guard"].__setitem__("bash_deny", []), "tool_guard.bash_deny is missing"),
+    (lambda p: p["tool_guard"].__setitem__("shell_rules", []), "tool_guard.shell_rules is missing"),
+    (lambda p: p["tool_guard"]["shell_rules"].append({"command": "git", "flag_any": ["-f"]}), "unknown field(s) flag_any"),
+    (lambda p: p["tool_guard"]["shell_rules"].append({"subcommand": "push"}), "needs a command"),
+    (lambda p: p["tool_guard"]["sql_rules"].append({"statement": "COPY", "withoutwhere": True}), "unknown field(s) withoutwhere"),
     (lambda p: p["tool_guard"].pop("sensitive_paths"), "tool_guard.sensitive_paths is missing"),
     (lambda p: p["tool_guard"].pop("sql_rules"), "tool_guard.sql_rules is missing"),
     (lambda p: p["tool_guard"].pop("c3_markers"), "tool_guard.c3_markers is missing"),
     (lambda p: p["pii"]["patterns"].append({"type": "X", "regex": "(unclosed"}), "invalid regex"),
-    (lambda p: p["tool_guard"]["bash_ask"].append({"regex": "[a-"}), "tool_guard.bash_ask[9]: invalid regex"),
+    (lambda p: p["tool_guard"].__setitem__("bash_ask", [{"regex": "[a-"}]), "tool_guard.bash_ask[0]: invalid regex"),
     (lambda p: p["tool_guard"]["sql_rules"].append({"statement": "COPY", "decision": "allow"}), "sql_rules[5]"),
     (lambda p: p["hooks"].__setitem__("fail_mode", "maybe"), "fail_mode"),
 ])

@@ -301,7 +301,11 @@ def c3_marker_pattern(tool_guard: dict) -> Optional["re.Pattern[str]"]:
 
 
 # Protections that must be present: a missing key would silently switch them off.
-REQUIRED_POLICY = (("pii", "patterns"), ("tool_guard", "sensitive_paths"), ("tool_guard", "bash_deny"))
+REQUIRED_POLICY = (("pii", "patterns"), ("tool_guard", "sensitive_paths"))
+# Fields of the declarative rules: an unknown field (a typo such as "flag_any") would silently disable a condition.
+SHELL_RULE_KEYS = {"command", "subcommand", "flags_any", "args_any", "args_glob", "options", "pipe_to", "no_args", "decision",
+                   "reason", "reason_fr", "id", "_comment"}
+SQL_RULE_KEYS = {"statement", "object", "without_where", "decision", "reason", "reason_fr", "id", "regex", "_comment"}
 
 
 def validate_policy(policy: dict) -> list[str]:
@@ -329,6 +333,23 @@ def validate_policy(policy: dict) -> list[str]:
             regex_ok(f"pii.patterns[{i}] ({pat['type']})", pat["regex"])
     for i, rx in enumerate(pii.get("allowlist_regex") or []):
         regex_ok(f"pii.allowlist_regex[{i}]", rx)
+    shell_rules = tg.get("shell_rules")
+    if not shell_rules and not tg.get("bash_deny"):
+        errors.append("tool_guard.shell_rules is missing or empty")
+    for i, rule in enumerate(shell_rules or []):
+        where = f"tool_guard.shell_rules[{i}]"
+        if not isinstance(rule, dict):
+            errors.append(f"{where}: not an object")
+            continue
+        unknown = sorted(set(rule) - SHELL_RULE_KEYS)
+        if unknown:
+            errors.append(f"{where}: unknown field(s) {', '.join(unknown)}")
+        if not rule.get("command"):
+            errors.append(f"{where}: needs a command")
+        if rule.get("decision", "deny") not in ("deny", "ask"):
+            errors.append(f"{where}: decision must be deny or ask")
+        if "options" in rule and not isinstance(rule["options"], dict):
+            errors.append(f"{where}: options must be an object {{option: [values]}}")
     for key in ("bash_deny", "bash_ask", "sql_deny"):
         for i, rule in enumerate(tg.get(key) or []):
             if not isinstance(rule, dict) or not rule.get("regex"):
@@ -345,6 +366,8 @@ def validate_policy(policy: dict) -> list[str]:
             errors.append(f"tool_guard.sql_rules[{i}]: not an object")
         elif rule.get("regex"):
             regex_ok(f"tool_guard.sql_rules[{i}]", rule["regex"])
+        elif set(rule) - SQL_RULE_KEYS:
+            errors.append(f"tool_guard.sql_rules[{i}]: unknown field(s) {', '.join(sorted(set(rule) - SQL_RULE_KEYS))}")
         elif not rule.get("statement") or rule.get("decision", "deny") not in ("deny", "ask"):
             errors.append(f"tool_guard.sql_rules[{i}]: needs a statement and a decision (deny or ask)")
     try:

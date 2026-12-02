@@ -130,3 +130,11 @@ def test_api_policy_and_status(tmp_path, monkeypatch, deployed):
     assert r["proxy"]["reachable"] is False and r["summary"]["guardrails"]["sql_rules"] and r["raw"]["tool_guard"]
     (deployed / "hooks" / "guard_tool.py").write_text("# old\n")
     assert [p["id"] for p in c.get("/api/status").json()["policy_problems"]] == ["deploy_drift"]
+
+
+def test_summary_lists_shell_rules(monkeypatch):
+    monkeypatch.setattr(policy_view, "DEPLOYED_DIR", None)
+    rules = policy_view.report(POLICY, {}, OK_PROXY)["summary"]["guardrails"]["shell_rules"]
+    assert rules and not any(r["regex"] for r in rules)
+    dbt = next(r for r in rules if r["command"] == "dbt")
+    assert dbt["options"] and dbt["decision"] == "ask" and dbt["reason"]["fr"]

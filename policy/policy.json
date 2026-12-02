@@ -85,30 +85,34 @@
     "read_media_reason": "PDFs and images cannot be pseudonymized. Read the PDF as text: pdftotext -layout <file> - (sensitive data is masked by the proxy when the full stack is installed).",
     "read_media_reason_fr": "Les PDF et images ne peuvent pas être pseudonymisés. Lisez le PDF en texte : pdftotext -layout <fichier> - (les données sensibles seront masquées par le proxy).",
 
-    "bash_deny": [
-      { "regex": "\\brm\\s+(?:-\\S+\\s+)*[\"']?(?:/|~|\\$HOME|\\$\\{HOME\\})/?\\*?[\"']?(?:\\s|[;&|]|$)", "reason": "Recursive deletion of the root or home directory", "reason_fr": "Suppression récursive de la racine ou du home" },
-      { "regex": "\\b(?:curl|wget)\\b[^|]*\\|\\s*(?:sudo\\s+)?(?:ba|z|da)?sh\\b", "reason": "Running a downloaded script (curl | sh)", "reason_fr": "Exécution d'un script téléchargé (curl | sh)" },
-      { "regex": "(?:^|[\\n;&|(`'\"]\\s*|\\b(?:sudo|exec|xargs|nohup|time|env|command)\\s+(?:-\\S+\\s+)*)(?:\\S*/)?(?:nc|ncat|netcat|socat)\\b", "reason": "Raw network tool (exfiltration risk)", "reason_fr": "Outil réseau brut (risque d'exfiltration)" },
-      { "regex": "\\bgit\\s+push\\b.*(?:--force\\b|\\s-f\\b)", "reason": "git push --force is forbidden", "reason_fr": "git push --force interdit" },
-      { "regex": "\\bchmod\\s+(?:-R\\s+)?777\\b", "reason": "chmod 777 is forbidden", "reason_fr": "chmod 777 interdit" },
-      { "regex": "\\b(?:mkfs(?:\\.\\w+)?|fdisk|parted|wipefs)\\b", "reason": "Destructive disk command", "reason_fr": "Commande disque destructive" },
-      { "regex": "\\bdd\\b.*\\bof=/dev/", "reason": "Direct write to a device", "reason_fr": "Écriture directe sur un périphérique" },
-      { "regex": "\\bbase64\\b.*\\|\\s*(?:curl|wget)\\b", "reason": "Encoding + network send (exfiltration)", "reason_fr": "Encodage + envoi réseau (exfiltration)" },
-      { "regex": "\\bhistory\\s+-c\\b|\\bunset\\s+HISTFILE\\b", "reason": "Erasing traces", "reason_fr": "Effacement de traces" }
-    ],
-    "bash_ask": [
-      { "regex": "\\bgit\\s+push\\b", "reason": "Publishing code (git push)", "reason_fr": "Publication de code (git push)" },
-      { "regex": "\\b(?:terraform|tofu)\\s+(?:apply|destroy|import)\\b", "reason": "Infrastructure change", "reason_fr": "Modification d'infrastructure" },
-      { "regex": "\\bkubectl\\s+(?:apply|delete|scale|exec|patch|edit)\\b", "reason": "Action on a Kubernetes cluster", "reason_fr": "Action sur un cluster Kubernetes" },
-      { "regex": "\\bdocker\\s+(?:rm|rmi|system\\s+prune|volume\\s+rm)\\b", "reason": "Deleting Docker resources", "reason_fr": "Suppression de ressources Docker" },
-      { "regex": "\\bdbt\\s+(?:run|build|seed|snapshot)\\b.*--target\\s+prod", "reason": "dbt on the prod target", "reason_fr": "dbt sur la cible prod" },
-      { "regex": "(?:^|[\\n;&|(`'\"]\\s*|\\b(?:sudo|exec|xargs|nohup|time|env|command)\\s+(?:-\\S+\\s+)*)(?:\\S*/)?(?:curl|wget|https?|httpie|xh)\\b", "reason": "Outgoing network call", "reason_fr": "Appel réseau sortant" },
-      { "regex": "(?:^|[\\n;&|(`'\"]\\s*|\\b(?:sudo|exec|xargs|nohup|time|env|command)\\s+(?:-\\S+\\s+)*)(?:\\S*/)?(?:scp|rsync|sftp)\\b", "reason": "File transfer", "reason_fr": "Transfert de fichiers" },
-      { "regex": "(?:^|[;&|]\\s*)(?:printenv|env)\\s*(?:$|[;&|])", "reason": "Printing environment variables (may contain secrets)", "reason_fr": "Affichage des variables d'environnement (secrets possibles)" },
-      { "regex": "\\bsudo\\b", "reason": "Privilege escalation", "reason_fr": "Élévation de privilèges" }
-    ],
+    "shell_rules": [
+      { "command": "rm", "args_any": ["/", "/*", "~", "~/", "~/*", "$HOME", "$HOME/", "$HOME/*", "${HOME}", "${HOME}/", "${HOME}/*"], "decision": "deny", "reason": "Recursive deletion of the root or home directory", "reason_fr": "Suppression récursive de la racine ou du home" },
+      { "command": "rm", "flags_any": ["--no-preserve-root"], "decision": "deny", "reason": "Recursive deletion of the root or home directory", "reason_fr": "Suppression récursive de la racine ou du home" },
+      { "command": ["curl", "wget"], "pipe_to": ["sh", "bash", "zsh", "dash", "ksh", "python*", "perl", "ruby", "node"], "decision": "deny", "reason": "Running a downloaded script (curl | sh)", "reason_fr": "Exécution d'un script téléchargé (curl | sh)" },
+      { "command": ["nc", "ncat", "netcat", "socat"], "decision": "deny", "reason": "Raw network tool (exfiltration risk)", "reason_fr": "Outil réseau brut (risque d'exfiltration)" },
+      { "command": "git", "subcommand": "push", "flags_any": ["--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror"], "decision": "deny", "reason": "git push --force is forbidden", "reason_fr": "git push --force interdit" },
+      { "command": "git", "subcommand": "push", "args_glob": ["+*"], "decision": "deny", "reason": "git push --force is forbidden (forced refspec +branch)", "reason_fr": "git push --force interdit (refspec forcée +branche)" },
+      { "command": "chmod", "args_any": ["777", "0777", "a+rwx", "ugo+rwx"], "decision": "deny", "reason": "chmod 777 is forbidden", "reason_fr": "chmod 777 interdit" },
+      { "command": ["mkfs", "mkfs.*", "fdisk", "sfdisk", "parted", "wipefs"], "decision": "deny", "reason": "Destructive disk command", "reason_fr": "Commande disque destructive" },
+      { "command": "dd", "args_glob": ["of=/dev/*"], "decision": "deny", "reason": "Direct write to a device", "reason_fr": "Écriture directe sur un périphérique" },
+      { "command": ["base64", "xxd", "gzip", "openssl"], "pipe_to": ["curl", "wget"], "decision": "deny", "reason": "Encoding + network send (exfiltration)", "reason_fr": "Encodage + envoi réseau (exfiltration)" },
+      { "command": "history", "flags_any": ["-c"], "decision": "deny", "reason": "Erasing traces", "reason_fr": "Effacement de traces" },
+      { "command": "unset", "args_any": ["HISTFILE"], "decision": "deny", "reason": "Erasing traces", "reason_fr": "Effacement de traces" },
 
-    "bash_network_regex": "(?:^|[\\n;&|(`'\"]\\s*|\\b(?:sudo|exec|xargs|nohup|time|env|command)\\s+(?:-\\S+\\s+)*)(?:\\S*/)?(?:curl|wget|https?|httpie|xh|nc|ncat|netcat|socat|ftp|telnet|mailx?|sendmail)\\b",
+      { "command": "git", "subcommand": "push", "decision": "ask", "reason": "Publishing code (git push)", "reason_fr": "Publication de code (git push)" },
+      { "command": ["terraform", "tofu"], "subcommand": ["apply", "destroy", "import"], "decision": "ask", "reason": "Infrastructure change", "reason_fr": "Modification d'infrastructure" },
+      { "command": "kubectl", "subcommand": ["apply", "delete", "scale", "exec", "patch", "edit"], "decision": "ask", "reason": "Action on a Kubernetes cluster", "reason_fr": "Action sur un cluster Kubernetes" },
+      { "command": "docker", "subcommand": ["rm", "rmi", "system prune", "volume rm", "image prune", "container prune"], "decision": "ask", "reason": "Deleting Docker resources", "reason_fr": "Suppression de ressources Docker" },
+      { "command": "dbt", "subcommand": ["run", "build", "seed", "snapshot"], "options": { "--target": ["prod"] }, "decision": "ask", "reason": "dbt on the prod target", "reason_fr": "dbt sur la cible prod" },
+      { "command": "dbt", "subcommand": ["run", "build", "seed", "snapshot"], "options": { "-t": ["prod"] }, "decision": "ask", "reason": "dbt on the prod target", "reason_fr": "dbt sur la cible prod" },
+      { "command": ["curl", "wget", "http", "https", "httpie", "xh"], "decision": "ask", "reason": "Outgoing network call", "reason_fr": "Appel réseau sortant" },
+      { "command": ["scp", "rsync", "sftp"], "decision": "ask", "reason": "File transfer", "reason_fr": "Transfert de fichiers" },
+      { "command": ["printenv", "env", "export", "set"], "no_args": true, "decision": "ask", "reason": "Printing environment variables (may contain secrets)", "reason_fr": "Affichage des variables d'environnement (secrets possibles)" },
+      { "command": ["sudo", "doas", "su"], "decision": "ask", "reason": "Privilege escalation", "reason_fr": "Élévation de privilèges" }
+    ],
+    "_comment_shell": "Règles shell déclaratives, évaluées sur les commandes analysées (hooks/shell_guard.py) : command (glob), subcommand, flags_any, args_any (valeurs exactes), args_glob (motifs), options {option: [valeurs]}, pipe_to, no_args, decision deny|ask. Toutes les conditions d'une règle doivent être vraies. Aucune regex à écrire.",
+
+    "network_commands": ["curl", "wget", "http", "https", "httpie", "xh", "nc", "ncat", "netcat", "socat", "ftp", "telnet", "mail", "mailx", "sendmail", "scp", "sftp", "rsync"],
     "bash_network_pii_decision": "ask",
     "_comment_bash_network": "Commande réseau contenant une valeur sensible : secret -> deny, autre PII -> bash_network_pii_decision. Protège contre l'exfiltration de valeurs ré-identifiées par le proxy.",
 

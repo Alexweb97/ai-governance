@@ -9,7 +9,7 @@ and every agent action is checked against a single, versioned policy. No externa
 ![FastAPI](https://img.shields.io/badge/FastAPI-proxy%20%26%20API-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-admin%20console-61DAFB?logo=react&logoColor=black)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-302%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-374%20passing-brightgreen)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 ---
@@ -324,13 +324,33 @@ comments between keywords, several statements on one line or a table hidden in a
 (`hooks/requirements.txt`, by `make hooks`); if it is missing, any SQL statement requires a confirmation instead of
 being allowed.
 
-**`policy.json` is validated on every load.** A missing protection (`pii.patterns`, `sensitive_paths`, `bash_deny`, `sql_rules`, `c3_markers`), an invalid regex or a malformed rule is reported with its exact location: the hooks then deny every action (fail-closed), and the proxy keeps its previous configuration (or refuses to start) and logs a `config_rejected` audit event. A protection can no longer be switched off silently by deleting a key.
+**`policy.json` is validated on every load.** A missing protection (`pii.patterns`, `sensitive_paths`, `shell_rules`, `sql_rules`, `c3_markers`), an invalid regex, a malformed rule or an unknown field in a rule (a typo such as `flag_any` would silently disable a condition) is reported with its exact location: the hooks then deny every action (fail-closed), and the proxy keeps its previous configuration (or refuses to start) and logs a `config_rejected` audit event. A protection can no longer be switched off silently by deleting a key.
 
-The other rules are regular expressions in `policy.json`, reloaded on every hook call. Command-name rules are
-anchored to command position (start, after `;`, `&&`, `|`, `$(`, `sudo` …), so `git commit -m "fix nc"` does
-not trigger. Path checks in Bash cover redirections (`<.env`), globs (`cat .en?`, resolved against the disk)
-and inline code (`open('.env')`). A determined program can still build a path dynamically: the proxy is the
-safety net.
+**Shell rules are parsed too.** The Bash command line is split into the programs it would actually run, seen
+through `;` `&&` `||` `|`, quotes, comments, redirections, variable assignments, wrappers (`sudo`, `env`, `nohup`,
+`timeout`, `xargs` …), command substitutions `$(…)`, interpreters running a string (`bash -c`, `eval`), `find -exec`
+and heredocs fed to a shell. Rules then describe a command, not a pattern:
+
+```jsonc
+"shell_rules": [
+  { "command": "git", "subcommand": "push", "flags_any": ["--force", "-f"], "decision": "deny", "reason": "…" },
+  { "command": ["curl", "wget"], "pipe_to": ["sh", "bash", "python*"], "decision": "deny", "reason": "…" },
+  { "command": "dbt", "subcommand": ["run", "build"], "options": { "--target": ["prod"] }, "decision": "ask", "reason": "…" },
+  { "command": ["printenv", "env"], "no_args": true, "decision": "ask", "reason": "…" }
+]
+```
+
+Fields: `command` (glob on the program name), `subcommand`, `flags_any` (also inside clusters such as `-uf`),
+`args_any` (exact values), `args_glob`, `options` (`--target prod` or `--target=prod`), `pipe_to` (an interpreter
+counts only if it executes what it reads: `curl … | python3 -c '…'` only reads data), `no_args`. So
+`git -C repo push --force`, `git push origin +main`, `sudo -u root rm -rf /` and `kubectl -n prod delete …` are
+caught, while `git commit -m "fix nc"`, `grep "sudo" README.md` or a heredoc written to a file are not.
+Network commands carrying sensitive data are found the same way (`network_commands`). Variables and aliases are not
+expanded: a program built at run time (`$CMD`) is not identified, and the proxy remains the safety net.
+Legacy `bash_deny` / `bash_ask` regex rules are still honoured.
+
+Path checks in Bash cover redirections (`<.env`), globs (`cat .en?`, resolved against the disk) and inline code
+(`open('.env')`). A determined program can still build a path dynamically: the proxy is the safety net.
 
 ---
 
@@ -572,7 +592,7 @@ Found a security issue? Please open a private advisory rather than a public issu
 ## Roadmap
 
 - Run the proxy as a shared service for multiple workstations, with managed Redis
-- Replace the remaining `tool_guard` regex rules (shell commands) with declarative rules on parsed commands, as already done for SQL
+- Define in-house identifiers (employee IDs, contract numbers) by example in the console instead of regular expressions
 - Custom Presidio recognizers for organization-specific identifiers
 - Grafana alerting: fail-closed events, spikes in denials, daily cost thresholds
 
@@ -584,7 +604,7 @@ ai-governance/
 ├── policy/policy.json             PII rules + guardrails (single source of truth)
 ├── policy/terms.example.json      dictionary format (managed by the console)
 ├── proxy/app/                     pii.py (engine), stream.py (SSE), main.py (FastAPI proxy)
-├── hooks/                         guard_prompt, guard_tool, sql_guard, audit, statusline (stdlib + sqlglot)
+├── hooks/                         guard_prompt, guard_tool, shell_guard, sql_guard, audit, statusline (stdlib + sqlglot)
 ├── admin/govadmin/                console API (FastAPI)
 ├── admin/web/                     console UI (React + TypeScript + Tailwind)
 ├── presidio/                      Presidio image + French spaCy model

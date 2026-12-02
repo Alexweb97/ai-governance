@@ -120,6 +120,10 @@ def deployment(policy_path: Path) -> dict:
 
 
 # ------------------------------------------------------------------ readable summary
+def _list(v) -> list:
+    return [] if v is None else [v] if isinstance(v, str) else list(v)
+
+
 def _reason(rule: dict) -> dict:
     return {"en": rule.get("reason", ""), "fr": rule.get("reason_fr") or rule.get("reason", "")}
 
@@ -168,8 +172,13 @@ def summary(eff: dict, base: dict) -> dict:
         "guardrails": {
             "sensitive_paths": tg.get("sensitive_paths", []),
             "sensitive_path_exceptions": tg.get("sensitive_path_exceptions", []),
-            "bash_deny": [_reason(r) for r in tg.get("bash_deny", [])],
-            "bash_ask": [_reason(r) for r in tg.get("bash_ask", [])],
+            "shell_rules": [{"command": r.get("command"), "subcommand": r.get("subcommand"),
+                             "flags": [*_list(r.get("flags_any"))], "args": [*_list(r.get("args_any")), *_list(r.get("args_glob"))],
+                             "options": r.get("options") or {}, "pipe_to": r.get("pipe_to"), "no_args": bool(r.get("no_args")),
+                             "decision": r.get("decision", "deny"), "regex": False, "reason": _reason(r)}
+                            for r in tg.get("shell_rules", [])]
+                           + [{"decision": d, "regex": True, "reason": _reason(r)}
+                              for key, d in (("bash_deny", "deny"), ("bash_ask", "ask")) for r in tg.get(key, [])],
             "sql_rules": [{"statement": r.get("statement"), "object": r.get("object"),
                            "without_where": bool(r.get("without_where")), "decision": r.get("decision", "deny"),
                            "regex": bool(r.get("regex")), "reason": _reason(r)}

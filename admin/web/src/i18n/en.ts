@@ -428,6 +428,7 @@ export const en = {
   "pol.sec.sql": "SQL (Bash and MCP)",
   "pol.sql.whereless": "without WHERE",
   "pol.sql.regex": "legacy regex",
+  "pol.shell.noArgs": "without arguments",
   "pol.piiTables": "Tables holding personal data",
   "pol.sec.web": "Web",
   "pol.webDomains": "Blocked domains",

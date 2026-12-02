@@ -95,6 +95,11 @@ export interface SqlRule {
   statement: string[] | string | null; object: string[] | string | null; without_where: boolean;
   decision: Decision; regex: boolean; reason: Localized;
 }
+export interface ShellRule {
+  command?: string[] | string; subcommand?: string[] | string | null; flags?: string[]; args?: string[];
+  options?: Record<string, string[] | string>; pipe_to?: string[] | string | null; no_args?: boolean;
+  decision: Decision; regex: boolean; reason: Localized;
+}
 export interface PolicySummary {
   detection: {
     types: { type: string; enabled: boolean; rules: number }[];
@@ -104,7 +109,7 @@ export interface PolicySummary {
   prompt: { block: string[]; warn: string[] };
   guardrails: {
     sensitive_paths: string[]; sensitive_path_exceptions: string[];
-    bash_deny: Localized[]; bash_ask: Localized[]; sql_rules: SqlRule[];
+    shell_rules: ShellRule[]; sql_rules: SqlRule[];
     pii_tables: string[]; web_deny_domains: string[]; read_media_extensions: string[];
     c3_markers: { folders?: string[]; file_tags?: string[] };
     decisions: Record<string, Decision>;

@@ -425,6 +425,7 @@ export const fr: Catalog = {
   "pol.sec.sql": "SQL (Bash et MCP)",
   "pol.sql.whereless": "sans WHERE",
   "pol.sql.regex": "ancienne regex",
+  "pol.shell.noArgs": "sans argument",
   "pol.piiTables": "Tables de données personnelles",
   "pol.sec.web": "Web",
   "pol.webDomains": "Domaines bloqués",

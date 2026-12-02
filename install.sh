@@ -71,6 +71,7 @@ sudo install -m 644 "$REPO/proxy/app/pii.py" "$PREFIX/hooks/pii.py"
 sudo install -m 644 "$REPO/hooks/common.py" "$PREFIX/hooks/common.py"
 sudo install -m 644 "$REPO/hooks/messages.py" "$PREFIX/hooks/messages.py"
 sudo install -m 644 "$REPO/hooks/sql_guard.py" "$PREFIX/hooks/sql_guard.py"
+sudo install -m 644 "$REPO/hooks/shell_guard.py" "$PREFIX/hooks/shell_guard.py"
 for h in guard_prompt guard_tool audit statusline; do
   sudo install -m 755 "$REPO/hooks/$h.py" "$PREFIX/hooks/$h.py"
 done
