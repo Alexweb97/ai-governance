@@ -411,6 +411,9 @@ async def relay(path: str, request: Request):
 
     governed = request.method == "POST" and url_path in GOVERNED_PATHS
     rt = RUNTIME.get()
+    # Identifiant de session Claude Code (technique, pas une donnée personnelle) : relie les événements du
+    # proxy à ceux des hooks dans le journal de la console.
+    session_id = request.headers.get("x-claude-code-session-id", "")[:100]
     if governed:
         try:
             body = json.loads(raw)
@@ -420,10 +423,10 @@ async def relay(path: str, request: Request):
         if os.environ.get("GOV_DEBUG_STRUCTURE"):
             _log_structure(rid, body)
         if rt.provider != "trusted":
-            reason = c3_violation(rt, request.headers.get("x-claude-code-session-id", ""), body)
+            reason = c3_violation(rt, session_id, body)
             if reason:
                 ERRORS.labels("c3_blocked").inc()
-                audit({"event": "c3_blocked", "request_id": rid, "reason": reason})
+                audit({"event": "c3_blocked", "request_id": rid, "session_id": session_id, "reason": reason})
                 # 400 et non 403 : Claude Code présente un 403 comme un échec d'authentification.
                 return anthropic_error(400, f"[Gouvernance] Requête refusée : {reason}. Le contenu C3 ne "
                                             "doit jamais être envoyé à Anthropic. Rebasculez sur le fournisseur de confiance "
@@ -434,7 +437,7 @@ async def relay(path: str, request: Request):
             stats = await run_in_threadpool(pseudonymize_request, body, rt.pseudo, rt.ner_scopes, rt.request_opts)
         except PresidioUnavailable as e:
             ERRORS.labels("presidio_unavailable").inc()
-            audit({"event": "request_blocked", "request_id": rid, "reason": "presidio_unavailable"})
+            audit({"event": "request_blocked", "request_id": rid, "session_id": session_id, "reason": "presidio_unavailable"})
             return anthropic_error(503, f"[Gouvernance] Détection PII indisponible, requête refusée "
                                         f"(fail-closed). {e}")
         PSEUDO_TIME.observe(time.perf_counter() - tp)
@@ -443,7 +446,7 @@ async def relay(path: str, request: Request):
             DETECTIONS.labels(etype, scope).inc(n)
             by_type[etype] = by_type.get(etype, 0) + n
         if by_type:
-            audit({"event": "pii_pseudonymized", "request_id": rid, "path": url_path,
+            audit({"event": "pii_pseudonymized", "request_id": rid, "session_id": session_id, "path": url_path,
                    "model": TRUSTED_MODEL if rt.provider == "trusted" else body.get("model"),
                    "provider": rt.provider, "counts": by_type,
                    "total": sum(by_type.values())})

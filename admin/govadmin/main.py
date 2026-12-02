@@ -22,11 +22,11 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import policy_view
+from . import journal, policy_view
 from .registry import DESTINATIONS, PROVIDERS, AdminError, Registry
 from .settings import BOOL_LABELS, DECISION_LABELS, TYPE_LABELS
 
@@ -476,6 +476,39 @@ def recent_events(limit: int = 100) -> list[dict]:
         "provider": e.get("provider") or "",
         "c3": bool(e.get("c3")),
     } for e in events[:limit]]
+
+
+# ------------------------------------------------------------------ journal
+def _journal_query(since: Optional[str], until: Optional[str], kinds: str, routine: bool, rule: str, tool: str,
+                   session: str, q: str) -> tuple[list[dict], list[dict]]:
+    events = journal.load(LOG_DIR, _settings_events())
+    return journal.select(events, since=since, until=until, kinds=[k for k in kinds.split(",") if k],
+                          routine=routine, rule=rule, tool=tool, session=session, q=q)
+
+
+@app.get("/api/journal", dependencies=[Depends(auth)])
+async def api_journal(since: Optional[str] = None, until: Optional[str] = None, kinds: str = "",
+                      routine: bool = False, rule: str = "", tool: str = "", session: str = "", q: str = "",
+                      offset: int = 0, limit: int = 100):
+    matched, period = await run_in_threadpool(_journal_query, since, until, kinds, routine, rule, tool, session, q)
+    offset, limit = max(0, offset), min(max(1, limit), journal.MAX_LIMIT)
+    return {"total": len(matched), "items": matched[offset:offset + limit], "facets": journal.facets(period),
+            "summary": journal.summary(period)}
+
+
+@app.get("/api/journal/export", dependencies=[Depends(auth)])
+async def api_journal_export(format: str = "csv", since: Optional[str] = None, until: Optional[str] = None,
+                             kinds: str = "", routine: bool = False, rule: str = "", tool: str = "",
+                             session: str = "", q: str = ""):
+    if format not in ("csv", "jsonl"):
+        raise HTTPException(400, "Format inconnu (csv ou jsonl)")
+    matched, _ = await run_in_threadpool(_journal_query, since, until, kinds, routine, rule, tool, session, q)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    body = journal.to_csv(matched) if format == "csv" else journal.to_jsonl(matched)
+    media = "text/csv; charset=utf-8" if format == "csv" else "application/x-ndjson"
+    return StreamingResponse(body, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="governance-journal-{stamp}.{format}"',
+        "Cache-Control": "no-store"})
 
 
 # ------------------------------------------------------------------ application React

@@ -105,6 +105,7 @@ export default function Dashboard() {
             <Activity className="size-4 text-slate-400" />
             <h2 className="text-[15px] font-semibold">{t("dash.log")}</h2>
             {isFetching && <RefreshCw className="size-3.5 animate-spin text-slate-300" />}
+            <Link to="/journal" className="ml-2 text-sm font-medium text-brand-600 hover:text-brand-700">{t("dash.fullJournal")} →</Link>
           </div>
           <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
             {(["all", "deny", "ask", "pseudo", "c3", "config"] as const).map((k) => (

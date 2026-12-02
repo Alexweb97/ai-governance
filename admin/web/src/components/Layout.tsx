@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileCheck2, FlaskConical, FolderGit2, FolderKanban, LayoutDashboard, LogOut, Settings2, ShieldCheck } from "lucide-react";
+import { FileCheck2, FlaskConical, ScrollText, FolderGit2, FolderKanban, LayoutDashboard, LogOut, Settings2, ShieldCheck } from "lucide-react";
 import clsx from "clsx";
 import { api } from "../lib/api";
 import { describeProvider } from "../lib/provider";
@@ -9,6 +9,7 @@ import type { Key } from "../i18n/en";
 
 const nav: { to: string; label: Key; icon: typeof LayoutDashboard; end?: boolean }[] = [
   { to: "/", label: "nav.dashboard", icon: LayoutDashboard, end: true },
+  { to: "/journal", label: "nav.journal", icon: ScrollText },
   { to: "/clients", label: "nav.clients", icon: FolderKanban },
   { to: "/projects", label: "nav.projects", icon: FolderGit2 },
   { to: "/simulator", label: "nav.simulator", icon: FlaskConical },
@@ -55,7 +56,7 @@ export default function Layout() {
   };
   return (
     <div className="flex min-h-screen">
-      <aside className="fixed inset-y-0 left-0 z-30 flex w-64 flex-col bg-slate-950 px-4 py-5">
+      <aside className="fixed inset-y-0 left-0 z-30 flex w-64 flex-col bg-slate-950 px-4 py-5 print:hidden">
         <div className="mb-8 flex items-center gap-3 px-2">
           <div className="rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 p-2 shadow-lg shadow-brand-900/40">
             <ShieldCheck className="size-5 text-white" />
@@ -88,7 +89,7 @@ export default function Layout() {
           </div>
         </div>
       </aside>
-      <main className="ml-64 flex-1">
+      <main className="ml-64 flex-1 print:ml-0">
         <div className="mx-auto max-w-6xl px-10 py-10 animate-fade-in">
           <Outlet />
         </div>

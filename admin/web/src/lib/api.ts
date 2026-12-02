@@ -54,6 +54,39 @@ export interface Status {
   policy_problems: PolicyProblem[];
 }
 
+// Journal
+export type JournalKind = "deny" | "ask" | "pseudo" | "c3" | "config" | "session" | "allow";
+export interface JournalEvent {
+  ts: string; source: "hooks" | "proxy" | "console"; event: string; kind: JournalKind; decision: string; rule: string;
+  tool: string; session: string; cwd: string; target: string; details: string; counts: Record<string, number>;
+  model: string; provider: string; reduces: boolean; outcome: string;
+}
+export interface JournalSession { id: string; first: string; last: string; events: number; denied: number; cwd: string; c3: boolean }
+export interface JournalSummary {
+  denied: number; confirmations: number; pseudonymized_requests: number; pseudonymized_types: Record<string, number>;
+  c3: number; settings_changes: number; protection_reduced: number; rejected_policies: number;
+  top_rules: [string, number][]; sessions: number; first: string | null; last: string | null;
+}
+export interface JournalFilters {
+  since?: string; until?: string; kinds?: JournalKind[]; routine?: boolean; rule?: string; tool?: string;
+  session?: string; q?: string;
+}
+export interface JournalPage {
+  total: number; items: JournalEvent[];
+  facets: { kinds: Partial<Record<JournalKind, number>>; rules: Record<string, number>; tools: Record<string, number>; sessions: JournalSession[] };
+  summary: JournalSummary;
+}
+export function journalParams(f: JournalFilters, extra: Record<string, string | number> = {}): string {
+  const p = new URLSearchParams();
+  if (f.since) p.set("since", f.since);
+  if (f.until) p.set("until", f.until);
+  if (f.kinds?.length) p.set("kinds", f.kinds.join(","));
+  if (f.routine) p.set("routine", "true");
+  for (const k of ["rule", "tool", "session", "q"] as const) if (f[k]) p.set(k, f[k]!);
+  for (const [k, v] of Object.entries(extra)) p.set(k, String(v));
+  return p.toString();
+}
+
 // Politique effective
 export type PolicyProblemId = "proxy_rejected" | "repo_invalid" | "hooks_invalid" | "deploy_drift" | "sqlglot_missing" | "sqlglot_version";
 export interface PolicyProblem { id: PolicyProblemId; tone: "danger" | "warning"; detail: string }
@@ -183,6 +216,9 @@ export const api = {
 
   status: () => request<Status>("GET", "/api/status"),
   policy: () => request<PolicyReport>("GET", "/api/policy"),
+  journal: (f: JournalFilters, offset: number, limit = 100) =>
+    request<JournalPage>("GET", `/api/journal?${journalParams(f, { offset, limit })}`),
+  journalExportUrl: (f: JournalFilters, format: "csv" | "jsonl") => `/api/journal/export?${journalParams(f, { format })}`,
   provider: () => request<{ provider: ProviderId; providers: Record<ProviderId, ProviderInfo> }>("GET", "/api/provider"),
   c3Sessions: () => request<{ sessions: C3Session[] }>("GET", "/api/c3-sessions"),
   closeC3Session: (id: string) => request("POST", `/api/c3-sessions/${enc(id)}/close`),
