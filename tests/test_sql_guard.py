@@ -52,6 +52,26 @@ def decide(text, shell=True, cfg=CFG):
     ('git commit -m "select the right file"', None),
     ('git commit -m "create a new branch with care"', None),
     ("ls -la", None),
+    # programs whose subcommands are SQL verbs, and commit messages (false positives found on 2026-12-02)
+    ("kubectl delete pod x", None),
+    ("helm delete my-release", None),
+    ("gh release delete v1", None),
+    ("truncate -s 0 app.log", None),
+    ('git commit -m "delete old logs"', None),
+    ('git commit -m "Truncate long lines in output"', None),
+    ('git commit -m "grant access to bob"', None),
+    ('git commit -m "Revoke stale tokens"', None),
+    ('git commit -m "update user set of fixtures"', None),
+    ('git commit -m "select from customers list"', None),
+    ('git commit -m "drop table support in v2"', None),
+    # still caught
+    ("psql -c 'delete from orders'", "deny"),
+    ("psql -c \"alter user bob with password 'x'\"", "deny"),
+    ('psql -c "GRANT admin TO bob"', "deny"),
+    ('psql -c "DROP TABLE IF EXISTS a, b CASCADE"', "deny"),
+    ('psql -c "TRUNCATE TABLE ONLY staging.events RESTART IDENTITY"', "deny"),
+    ("psql <<'SQL'\ndelete from orders;\nSQL", "deny"),
+    ("printf 'DELETE FROM orders' | psql", "deny"),
     ("grep -n 'customers' src/app.py", None),
 ])
 def test_bash(command, expected):

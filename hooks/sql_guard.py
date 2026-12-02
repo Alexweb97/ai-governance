@@ -16,8 +16,10 @@ Rules in policy.json > tool_guard.sql_rules are declarative: no regular expressi
 `pii_tables` (table names, optionally schema-qualified) are matched against the tables the parser
 finds in each statement (FROM, JOIN, INTO, UPDATE, MERGE, COPY, CTEs…), not against raw text.
 
-How SQL is found in a shell command: the command is split into shell words (quotes removed), heredoc
-bodies are extracted, and each fragment starting with a SQL verb is parsed. A fragment that the parser
+How SQL is found in a shell command: the command line is parsed like the shell rules (shell_guard), and SQL is
+looked for where a program receives it (quoted arguments, heredocs, echo/printf, SQL inside code), never in bare
+words. Each statement must read as SQL (DELETE needs FROM or WHERE, UPDATE … SET an "=", DROP/TRUNCATE a list of
+objects…), so that commit messages and subcommands such as `kubectl delete` are not taken for SQL. A fragment that the parser
 does not understand (proprietary syntax, prose) is read token by token: its verb, the object that
 follows and whether it contains WHERE / SET / FROM — never as free text.
 
@@ -28,7 +30,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import shlex
 import sys
 from dataclasses import dataclass, field
 from typing import Iterator, Optional
@@ -43,7 +44,6 @@ Decision = Optional[tuple[str, str, str]]  # (decision, reason, rule id)
 STATEMENT_VERBS = ("SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "MERGE", "DROP", "TRUNCATE", "GRANT",
                    "REVOKE", "ALTER", "CREATE", "COPY", "REPLACE", "UPSERT")
 _VERB_RE = re.compile(r"(?i)(?<![\w.$-])(?:%s)\b" % "|".join(STATEMENT_VERBS))
-_HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 _QUOTES = "'\"`"
 _MAX_CANDIDATES = 200
 _MAX_CANDIDATE_CHARS = 20000
@@ -62,20 +62,6 @@ class Statement:
 
 
 # ----------------------------------------------------------------------------- finding SQL in text
-def _is_operator(token: str) -> bool:
-    return bool(token) and all(c in "();<>|&" for c in token)
-
-
-def _heredocs(text: str) -> Iterator[str]:
-    lines = text.splitlines()
-    for i, line in enumerate(lines):
-        for m in _HEREDOC_RE.finditer(line):
-            body = []
-            for nxt in lines[i + 1:]:
-                if nxt.strip() == m.group(2):
-                    break
-                body.append(nxt)
-            yield "\n".join(body)
 
 
 def _embedded(word: str) -> Iterator[str]:
@@ -87,33 +73,24 @@ def _embedded(word: str) -> Iterator[str]:
 
 
 def candidates(text: str, shell: bool) -> Iterator[str]:
+    """Texts that may hold SQL. In a shell command line, SQL is looked for where a program receives it, never in
+    bare words: `kubectl delete pod x` or `truncate -s 0 app.log` are not SQL."""
     if not shell:
         yield text
         yield from _embedded(text)
         return
-    yield from _heredocs(text)
-    try:
-        lex = shlex.shlex(text, posix=True, punctuation_chars=True)
-        lex.whitespace_split = True
-        words = list(lex)
-    except ValueError:  # unbalanced quotes: fall back to each line
-        for line in text.splitlines():
-            yield from _embedded(line)
-        return
-    for i, word in enumerate(words):
-        if _is_operator(word):
-            continue
-        if _VERB_RE.match(word.lstrip()):
-            yield word                                   # psql -c "DELETE FROM t"
-            run = []
-            for w in words[i:]:
-                if _is_operator(w):
-                    break
-                run.append(w)
-            if len(run) > 1:
-                yield " ".join(run)                      # echo DROP TABLE t | psql
-        else:
-            yield from _embedded(word)
+    import shell_guard  # same directory; parses the command line like the shell rules do
+
+    _, _, heredocs = shell_guard.tokenize(text)
+    for body in heredocs.values():                 # psql <<SQL … SQL
+        yield "\n".join(body)
+    for inv in shell_guard.invocations(text):
+        for arg in inv.args:
+            if any(c.isspace() for c in arg.strip()):
+                yield arg                          # psql -c "DELETE FROM t"
+                yield from _embedded(arg)          # python -c "cur.execute('DELETE FROM t')"
+        if inv.name in ("echo", "printf") and inv.args:
+            yield " ".join(inv.args)               # echo DROP TABLE t | psql
 
 
 # ----------------------------------------------------------------------------- parsing
@@ -164,6 +141,84 @@ def _from_tokens(text: str) -> list[Statement]:
     return out
 
 
+_NAME = re.compile(r'^[A-Za-z_"`\[][\w$"`\]]*$')
+_TAIL_MODIFIERS = {"CASCADE", "RESTRICT", "RESTART", "CONTINUE", "IDENTITY", "PURGE"}
+_DROP_KINDS = {"TABLE", "DATABASE", "SCHEMA", "VIEW", "INDEX", "FUNCTION", "PROCEDURE", "SEQUENCE", "TRIGGER",
+               "TYPE", "USER", "ROLE", "MATERIALIZED", "EXTENSION", "TABLESPACE"}
+_ALTER_ROLE_CLAUSES = {"WITH", "PASSWORD", "RENAME", "SET", "RESET", "IDENTIFIED", "VALID", "CONNECTION", "ACCOUNT",
+                       "SUPERUSER", "NOSUPERUSER", "LOGIN", "NOLOGIN", "CREATEDB", "CREATEROLE", "INHERIT"}
+
+
+def _names_then_modifiers(words: list[str], i: int) -> bool:
+    """name[.name][, name…] then only CASCADE / RESTRICT…: a list of objects, not a sentence."""
+    n = len(words)
+    if i + 1 < n and words[i] == "IF" and words[i + 1] in ("EXISTS", "NOT"):
+        i += 3 if words[i + 1] == "NOT" else 2
+    if i >= n or not _NAME.match(words[i]):
+        return False
+    i += 1
+    while i < n and words[i] in (".", ","):
+        if i + 1 >= n or not _NAME.match(words[i + 1]):
+            return False
+        i += 2
+    return all(w in _TAIL_MODIFIERS or w == ";" for w in words[i:])
+
+
+def plausible(raw: list[str]) -> bool:
+    """Does this token list read as an SQL statement rather than a sentence? (commit messages, prose…)"""
+    if not raw:
+        return False
+    words = [w.upper() for w in raw]
+    verb, uppercase = words[0], raw[0].isupper()
+    if verb == "DELETE":
+        return "FROM" in words or "WHERE" in words
+    if verb == "UPDATE":
+        return "SET" in words and "=" in raw
+    if verb == "INSERT":
+        return "INTO" in words
+    if verb in ("SELECT", "WITH"):
+        return "FROM" not in words or words.index("FROM") > 1
+    if verb == "TRUNCATE":
+        i = 1
+        while i < len(words) and words[i] in ("TABLE", "ONLY"):
+            i += 1
+        return _names_then_modifiers(raw, i) if not uppercase else True
+    if verb == "DROP":
+        if len(words) < 2 or words[1] not in _DROP_KINDS:
+            return False
+        i = 2 + (words[1] == "MATERIALIZED")
+        return uppercase or _names_then_modifiers(raw, i)
+    if verb in ("GRANT", "REVOKE"):
+        return "ON" in words or uppercase
+    if verb == "ALTER" and len(words) > 1 and words[1] in ("USER", "ROLE"):
+        return uppercase or bool(_ALTER_ROLE_CLAUSES & set(words[2:]))
+    if verb == "MERGE":
+        return "USING" in words
+    if verb == "COPY":
+        return "TO" in words or "FROM" in words
+    return True
+
+
+def _chunks(fragment: str) -> list[tuple[str, list[str]]]:
+    """Statements of a fragment: (original text, original tokens), split on semicolons."""
+    from sqlglot.tokens import Tokenizer, TokenType
+
+    try:
+        tokens = Tokenizer().tokenize(fragment)
+    except Exception:
+        return []
+    out, cur = [], []
+    for tk in [*tokens, None]:
+        if tk is not None and tk.token_type != TokenType.SEMICOLON:
+            cur.append(tk)
+            continue
+        if cur:
+            text = fragment[cur[0].start:cur[-1].end + 1]
+            out.append((text, [tk2.text for tk2 in cur]))
+        cur = []
+    return out
+
+
 def _parse(fragment: str) -> list[Statement]:
     import sqlglot
     from sqlglot import exp
@@ -172,23 +227,20 @@ def _parse(fragment: str) -> list[Statement]:
     fragment = fragment.strip()[:_MAX_CANDIDATE_CHARS]
     if not fragment or not _VERB_RE.search(fragment):
         return []
-    for dialect in _DIALECTS:
-        try:
-            trees = sqlglot.parse(fragment, read=dialect, error_level=ErrorLevel.RAISE)
-        except Exception:
+    out = []
+    for text, raw in _chunks(fragment):
+        if not raw or raw[0].upper() not in STATEMENT_VERBS or not plausible(raw):
             continue
-        out = []
-        for node in trees:
-            if node is None:
+        node = None
+        for dialect in _DIALECTS:
+            try:
+                node = sqlglot.parse_one(text, read=dialect, error_level=ErrorLevel.RAISE)
+                break
+            except Exception:
                 continue
-            if isinstance(node, exp.Command):  # not understood by the parser: read its tokens
-                out.extend(_from_tokens(f"{node.this} {node.expression or ''}"))
-            else:
-                st = _from_tree(node, exp)
-                if st:
-                    out.append(st)
-        return out
-    return _from_tokens(fragment)
+        st = _from_tree(node, exp) if node is not None and not isinstance(node, exp.Command) else None
+        out.extend([st] if st else _from_tokens(text))
+    return out
 
 
 def statements(text: str, shell: bool) -> list[Statement]:

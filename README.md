@@ -9,7 +9,7 @@ and every agent action is checked against a single, versioned policy. No externa
 ![FastAPI](https://img.shields.io/badge/FastAPI-proxy%20%26%20API-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-admin%20console-61DAFB?logo=react&logoColor=black)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-374%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-392%20passing-brightgreen)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 ---
@@ -319,8 +319,11 @@ SQL Server, BigQuery, Snowflake… dialects). Rules are declarative, so adding o
 ```
 
 `pii_tables` is matched against the tables the parser finds (FROM, JOIN, INTO, CTEs, schema-qualified names), so
-comments between keywords, several statements on one line or a table hidden in a CTE are all seen, while prose such as
-`git commit -m "update the docs"` is not mistaken for SQL. sqlglot is installed next to the hooks
+comments between keywords, several statements on one line or a table hidden in a CTE are all seen. SQL is only looked
+for where a program receives it (a quoted argument, a heredoc, `echo`/`printf`, code), never in bare words, and each
+statement must read as SQL (`DELETE` needs `FROM` or `WHERE`, `UPDATE … SET` an `=`, `DROP`/`TRUNCATE` a list of
+objects): `kubectl delete pod x`, `truncate -s 0 app.log` or `git commit -m "grant access to bob"` are not mistaken
+for SQL. sqlglot is installed next to the hooks
 (`hooks/requirements.txt`, by `make hooks`); if it is missing, any SQL statement requires a confirmation instead of
 being allowed.
 
