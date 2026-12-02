@@ -51,6 +51,47 @@ export interface Status {
   clients: { declared: number; undeclared: string[]; consultations: number };
   events: GovEvent[];
   grafana_url: string;
+  policy_problems: PolicyProblem[];
+}
+
+// Politique effective
+export type PolicyProblemId = "proxy_rejected" | "repo_invalid" | "hooks_invalid" | "deploy_drift" | "sqlglot_missing" | "sqlglot_version";
+export interface PolicyProblem { id: PolicyProblemId; tone: "danger" | "warning"; detail: string }
+export interface Localized { en: string; fr: string }
+export interface SqlRule {
+  statement: string[] | string | null; object: string[] | string | null; without_where: boolean;
+  decision: Decision; regex: boolean; reason: Localized;
+}
+export interface PolicySummary {
+  detection: {
+    types: { type: string; enabled: boolean; rules: number }[];
+    ner: { enabled: boolean; scopes: string[]; threshold: number | null; entities: string[]; required: boolean };
+    allowlist: number; blocked_media: string[]; mapping_ttl_hours: number;
+  };
+  prompt: { block: string[]; warn: string[] };
+  guardrails: {
+    sensitive_paths: string[]; sensitive_path_exceptions: string[];
+    bash_deny: Localized[]; bash_ask: Localized[]; sql_rules: SqlRule[];
+    pii_tables: string[]; web_deny_domains: string[]; read_media_extensions: string[];
+    c3_markers: { folders?: string[]; file_tags?: string[] };
+    decisions: Record<string, Decision>;
+  };
+  hooks: { fail_mode: "open" | "closed"; language: string };
+  version: string | null;
+  changed: string[];
+}
+export interface PolicyReport {
+  problems: PolicyProblem[];
+  proxy: { reachable: boolean; config_error: string | null };
+  repo: { loaded: boolean; errors: string[]; unchecked: boolean };
+  hooks: { loaded: boolean; errors: string[] } | null;
+  deployment: {
+    visible: boolean;
+    files: { path: string; state: "same" | "differs" | "missing" }[];
+    sqlglot: { pinned: string; installed: string | null } | null;
+  };
+  summary: PolicySummary | null;
+  raw: Record<string, unknown> | null;
 }
 export interface Preview { text: string; detections: { type: string; source: string }[] }
 
@@ -141,6 +182,7 @@ export const api = {
   resetSettings: () => request<{ settings: Settings }>("POST", "/api/settings/reset"),
 
   status: () => request<Status>("GET", "/api/status"),
+  policy: () => request<PolicyReport>("GET", "/api/policy"),
   provider: () => request<{ provider: ProviderId; providers: Record<ProviderId, ProviderInfo> }>("GET", "/api/provider"),
   c3Sessions: () => request<{ sessions: C3Session[] }>("GET", "/api/c3-sessions"),
   closeC3Session: (id: string) => request("POST", `/api/c3-sessions/${enc(id)}/close`),

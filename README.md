@@ -9,7 +9,7 @@ and every agent action is checked against a single, versioned policy. No externa
 ![FastAPI](https://img.shields.io/badge/FastAPI-proxy%20%26%20API-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-admin%20console-61DAFB?logo=react&logoColor=black)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-282%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-293%20passing-brightgreen)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 ---
@@ -348,6 +348,7 @@ sidebar and on the sign-in page, and the choice is remembered by the browser. Si
 | **Projects** | Register a code repository (mounted read-only), link it to a client, browse its tree and mark files or folders as C3 **in place** (no move, no rename), scan for dictionary terms, secret files, hard-coded credentials and sensitive path names |
 | **Simulator** | Paste text and see exactly what the model receives, with tokens highlighted by type |
 | **Settings** | Model provider; masked data types; NER scope and threshold; allowlist; ask/deny decisions for sensitive actions; personal-data tables; extra blocked web domains; change history (reduced protection is flagged) and reset to `policy.json` defaults. Secrets, sensitive paths, the C3 lock, forbidden commands and fail-closed are **deliberately not configurable** |
+| **Policy** | Read-only view of the rules actually enforced (repository policy + console settings), with what Settings changed highlighted; whether the proxy and the hooks enforce the same valid policy: a policy the proxy rejected (it keeps the previous one), an invalid policy that makes the hooks deny everything, hooks in `/opt/claude-governance` that differ from the repository, a missing SQL parser. Problems also show on the Dashboard and as a dot in the sidebar |
 
 Changes apply **within seconds, without restart**: the proxy watches `~/.config/claude-governance/`
 (`terms.json`, `overrides.json`) and hooks re-read it on every call. Claude itself has no access to this folder.

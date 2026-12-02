@@ -19,7 +19,7 @@ const kindMeta: Record<GovEvent["kind"], { label: Key; tone: "danger" | "warning
   c3: { label: "kind.c3", tone: "danger", icon: Lock },
 };
 
-const EVENT_LABELS = new Set(["deny", "block", "ask", "warn", "pii_pseudonymized", "request_blocked", "config_reloaded",
+const EVENT_LABELS = new Set(["deny", "block", "ask", "warn", "pii_pseudonymized", "request_blocked", "config_reloaded", "config_rejected",
   "config_changed", "settings_changed", "c3_blocked", "pass"]);
 
 function StatCard({ icon, label, value, sub, tone }: { icon: React.ReactNode; label: string; value: React.ReactNode; sub: React.ReactNode; tone: "ok" | "bad" | "neutral" }) {
@@ -65,6 +65,17 @@ export default function Dashboard() {
         <div className="mb-6"><Alert title={t("dash.proxyDown.title")} icon={<AlertTriangle className="size-4" />}>
           {r("dash.proxyDown.body", undefined, "rounded bg-rose-100 px-1")}
         </Alert></div>
+      )}
+      {data.policy_problems?.length > 0 && (
+        <div className="mb-6">
+          <Alert tone={data.policy_problems.some((p) => p.tone === "danger") ? "danger" : "warning"}
+            title={t("pol.dash.title")} icon={<AlertTriangle className="size-4" />}>
+            <ul className="list-disc pl-4">
+              {data.policy_problems.map((p) => <li key={p.id}>{r(`pol.problem.${p.id}.title` as Key)}</li>)}
+            </ul>
+            <Link className="mt-2 inline-block font-medium underline" to="/policy">{t("pol.dash.link")}</Link>
+          </Alert>
+        </div>
       )}
       {data.clients.undeclared.length > 0 && (
         <div className="mb-6"><Alert tone="warning" title={t("dash.undeclared.title")} icon={<AlertTriangle className="size-4" />}>

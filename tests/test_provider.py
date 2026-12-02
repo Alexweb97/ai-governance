@@ -125,6 +125,29 @@ def test_switch_back_to_claude_hot(proxy, tmp_path):
     assert c.get("/healthz").json()["provider"] == "claude"
 
 
+def test_rejected_policy_visible_in_healthz_and_audited_once(proxy, tmp_path):
+    c, main, _ = proxy
+    (tmp_path / "cfg" / "overrides.json").write_text(json.dumps({"provider": "claude"}))
+    main.RUNTIME._checked = 0
+    assert main.RUNTIME.get().provider == "claude"
+    good = (tmp_path / "policy.json").read_text()
+    broken = json.loads(good)
+    broken["tool_guard"].pop("sensitive_paths")
+    (tmp_path / "policy.json").write_text(json.dumps(broken))
+    (tmp_path / "cfg" / "overrides.json").write_text(json.dumps({"provider": "trusted"}))
+    for _ in range(3):  # retried every 2 s while the file stays broken
+        main.RUNTIME._checked = 0
+        assert main.RUNTIME.get().provider == "claude"  # previous configuration kept, provider switch included
+    assert "sensitive_paths" in c.get("/healthz").json()["config_error"]
+    audit = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    assert sum(e.get("event") == "config_rejected" for e in audit) == 1
+    (tmp_path / "cfg" / "overrides.json").write_text(json.dumps({"provider": "claude"}))
+    (tmp_path / "policy.json").write_text(good + "\n")  # fixed (size changes, so the reload is noticed)
+    main.RUNTIME._checked = 0
+    main.RUNTIME.get()
+    assert c.get("/healthz").json()["config_error"] is None
+
+
 # ------------------------------------------------------------------ verrou C3 côté proxy
 def _claude_mode(main, tmp_path, c3=None):
     cfg = tmp_path / "cfg"

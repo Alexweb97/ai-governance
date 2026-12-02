@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FlaskConical, FolderGit2, FolderKanban, LayoutDashboard, LogOut, Settings2, ShieldCheck } from "lucide-react";
+import { FileCheck2, FlaskConical, FolderGit2, FolderKanban, LayoutDashboard, LogOut, Settings2, ShieldCheck } from "lucide-react";
 import clsx from "clsx";
 import { api } from "../lib/api";
 import { describeProvider } from "../lib/provider";
@@ -13,6 +13,7 @@ const nav: { to: string; label: Key; icon: typeof LayoutDashboard; end?: boolean
   { to: "/projects", label: "nav.projects", icon: FolderGit2 },
   { to: "/simulator", label: "nav.simulator", icon: FlaskConical },
   { to: "/settings", label: "nav.settings", icon: Settings2 },
+  { to: "/policy", label: "nav.policy", icon: FileCheck2 },
 ];
 
 function HealthPill() {
@@ -41,6 +42,9 @@ function HealthPill() {
 
 export default function Layout() {
   const { t } = useI18n();
+  const { data: status } = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 15000 });
+  const policyTone = status?.policy_problems?.some((p) => p.tone === "danger") ? "bg-rose-500"
+    : status?.policy_problems?.length ? "bg-amber-400" : null;
   const navigate = useNavigate();
   const qc = useQueryClient();
   const logout = async () => {
@@ -69,6 +73,7 @@ export default function Layout() {
                 isActive ? "bg-white/10 text-white" : "text-slate-400 hover:bg-white/5 hover:text-slate-200")}>
               <Icon className="size-4 shrink-0" />
               {t(label)}
+              {to === "/policy" && policyTone && <span className={clsx("ml-auto size-2 rounded-full", policyTone)} />}
             </NavLink>
           ))}
         </nav>

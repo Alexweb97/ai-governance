@@ -13,6 +13,7 @@ import Projects from "./pages/Projects";
 import ProjectDetail from "./pages/ProjectDetail";
 import Simulator from "./pages/Simulator";
 import Settings from "./pages/Settings";
+import Policy from "./pages/Policy";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const location = useLocation();
@@ -55,6 +56,7 @@ export default function App() {
           <Route path="projects/:id" element={<ProjectDetail />} />
           <Route path="simulator" element={<Simulator />} />
           <Route path="settings" element={<Settings />} />
+          <Route path="policy" element={<Policy />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

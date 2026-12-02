@@ -24,7 +24,9 @@ import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
+from . import policy_view
 from .registry import DESTINATIONS, PROVIDERS, AdminError, Registry
 from .settings import BOOL_LABELS, DECISION_LABELS, TYPE_LABELS
 
@@ -182,16 +184,37 @@ async def api_get_settings():
             "history": REG.settings_history(20), "policy_loaded": POLICY_PATH.is_file()}
 
 
-@app.get("/api/status", dependencies=[Depends(auth)])
-async def api_status():
-    health: dict = {}
+async def proxy_health() -> dict:
     try:
         async with httpx.AsyncClient(timeout=5) as c:
             r = await c.get(f"{PROXY_URL}/healthz")
             health = r.json()
             health["ok"] = r.status_code == 200
+            return health
     except Exception as e:
-        health = {"ok": False, "error": str(e)}
+        return {"ok": False, "error": str(e)}
+
+
+def _overrides() -> dict:
+    try:
+        return REG._overrides()
+    except (OSError, ValueError):
+        return {}
+
+
+def policy_report(health: dict, with_summary: bool) -> dict:
+    proxy = {"reachable": "proxy" in health, "config_error": health.get("config_error")}
+    return policy_view.report(POLICY_PATH, _overrides(), proxy, with_summary=with_summary)
+
+
+@app.get("/api/policy", dependencies=[Depends(auth)])
+async def api_policy():
+    return await run_in_threadpool(policy_report, await proxy_health(), True)
+
+
+@app.get("/api/status", dependencies=[Depends(auth)])
+async def api_status():
+    health = await proxy_health()
     clients = REG.list_clients()
     return {
         "health": health,
@@ -199,6 +222,7 @@ async def api_status():
                     "undeclared": [c["code"] for c in clients if not c["declared"]],
                     "consultations": sum(len(c["consultations"]) for c in clients)},
         "events": recent_events(),
+        "policy_problems": (await run_in_threadpool(policy_report, health, False))["problems"],
         "provider": {"selected": REG.get_provider(), "active": health.get("provider"),
                      **PROVIDERS[REG.get_provider()]},
         "grafana_url": GRAFANA_URL,
@@ -362,7 +386,7 @@ async def api_preview(payload: dict):
 
 # ------------------------------------------------------------------ journal
 SHOWN_DECISIONS = {"deny", "ask", "block", "warn", "config_changed"}
-SHOWN_PROXY_EVENTS = {"pii_pseudonymized", "request_blocked", "config_reloaded", "c3_blocked"}
+SHOWN_PROXY_EVENTS = {"pii_pseudonymized", "request_blocked", "config_reloaded", "config_rejected", "c3_blocked"}
 
 
 def _tail(path: Path, n: int) -> list[str]:
@@ -393,6 +417,8 @@ def _details(e: dict) -> str:
         return ", ".join(f"{k} × {v}" for k, v in sorted(e["counts"].items()))
     if e.get("event") == "config_reloaded":
         return f"{e.get('terms', 0)} termes dans le dictionnaire"
+    if e.get("event") == "config_rejected":
+        return e.get("error", "")
     if e.get("event") == "c3_blocked":
         return f"Envoi à Anthropic bloqué : {e.get('reason', '')}"
     parts = [e.get("reason") or "", e.get("target") or ""]

@@ -143,6 +143,8 @@ class RuntimeHolder:
         self._sig = self._signature()
         self._rt = build_runtime()
         self._checked = time.monotonic()
+        # Dernière configuration refusée (policy.json invalide…) : la précédente reste appliquée.
+        self.config_error: Optional[str] = None
 
     @staticmethod
     def _signature() -> tuple:
@@ -166,14 +168,17 @@ class RuntimeHolder:
                 try:
                     self._rt = build_runtime()
                     self._sig = sig
+                    self.config_error = None
                     log.info("configuration rechargée (%d termes, fournisseur %s)",
                              self._rt.terms_count, self._rt.provider)
                     audit({"event": "config_reloaded", "terms": self._rt.terms_count,
                            "provider": self._rt.provider})
                 except Exception as e:  # fichier en cours d'écriture ou invalide : on garde l'ancienne
                     ERRORS.labels("reload").inc()
-                    log.error("rechargement impossible, configuration précédente conservée : %s", e)
-                    audit({"event": "config_rejected", "error": str(e)[:500]})
+                    if self.config_error != str(e):  # nouvel essai toutes les 2 s : une trace par erreur distincte
+                        self.config_error = str(e)
+                        log.error("rechargement impossible, configuration précédente conservée : %s", e)
+                        audit({"event": "config_rejected", "error": str(e)[:500]})
         return self._rt
 
 
@@ -365,6 +370,7 @@ async def healthz(request: Request):
         status["redis"] = "ok" if await run_in_threadpool(STORE.ping) else "down"
     status["terms"] = RUNTIME.get().terms_count
     status["provider"] = RUNTIME.get().provider
+    status["config_error"] = RUNTIME.config_error  # configuration refusée, la précédente reste appliquée
     status["trusted"] = await trusted_health(request.app) if RUNTIME.get().provider == "trusted" else None
     degraded = status["presidio"] == "down" and RUNTIME.get().presidio_required
     return JSONResponse(status_code=503 if degraded else 200, content=status)
